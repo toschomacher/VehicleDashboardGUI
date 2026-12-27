@@ -1,19 +1,21 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
-#include <QProcess>
-#include "CanBusManager.h"
-#include "SwitchHandler.h"
-#include "HardwareController.h"
-#include "CruiseController.h"
-#include <QDebug>
 #include <QCoreApplication>
-#include <QProcess>
+#include <QTimer>
+#include <QDebug>
 
-void playReadySound()
-{
-    QProcess::startDetached("aplay", {"sounds/ready.wav"});
-}
+#include "CanBusManager.h"
+#include "CruiseController.h"
+
+#include "HardwareController.h"
+
+#ifdef VEHICLE_ENABLE_RPI_HARDWARE
+#include "SwitchHandler.h"
+#include <QProcess>
+#endif
+
+#include <QUrl>
 
 int main(int argc, char *argv[])
 {
@@ -22,23 +24,24 @@ int main(int argc, char *argv[])
     QQmlApplicationEngine engine;
 
     CanBusManager canManager;
-    SwitchHandler swHandler;
-    HardwareController hw;
     CruiseController cc;
 
-#ifdef Q_OS_LINUX
-    canManager.start();
-#endif
+#ifdef VEHICLE_ENABLE_RPI_HARDWARE
+    SwitchHandler swHandler;
+    HardwareController hw;
 
-    // -------------------------------
-    // Shutdown signal (GPIO switch)
-    // -------------------------------
+    // GPIO shutdown switch is only available on the Raspberry Pi hardware build.
     QObject::connect(&swHandler, &SwitchHandler::shutdownRequested,
                      &app, []() {
-                         qDebug() << "Executing shutdown...";
-                         system("sudo shutdown -h now");
+                         qDebug() << "Executing system shutdown...";
+                         std::system("sudo shutdown -h now");
                          QCoreApplication::quit();
                      });
+#endif
+
+    // Start the real CAN interface on Raspberry Pi, or initialise example
+    // telemetry when running a desktop build.
+    canManager.start();
 
     // -------------------------------
     // Expose backend to QML
@@ -49,35 +52,37 @@ int main(int argc, char *argv[])
     // -------------------------------
     // Cruise Control Input Sync
     // -------------------------------
-    auto updateCC = [&cc, &canManager]() {
+    const auto updateCC = [&cc, &canManager]() {
         cc.updateInputs(
             canManager.speed(),
-            canManager.rpm(),          // <-- ADD THIS
+            canManager.rpm(),
             canManager.throttle(),
             canManager.brake(),
             canManager.clutch()
-            );
+        );
     };
 
     QObject::connect(&canManager, &CanBusManager::speedChanged, updateCC);
+    QObject::connect(&canManager, &CanBusManager::rpmChanged, updateCC);
     QObject::connect(&canManager, &CanBusManager::throttleChanged, updateCC);
     QObject::connect(&canManager, &CanBusManager::brakeChanged, updateCC);
     QObject::connect(&canManager, &CanBusManager::clutchChanged, updateCC);
-    QString soundPath = QCoreApplication::applicationDirPath() + "/../sounds/ready.wav";
 
-    QObject::connect(&cc, &CruiseController::readyTriggered, [soundPath]() {
-        QTimer::singleShot(1300, [soundPath]() {    // 1300 ms delay for the READY sound to play
+#ifdef VEHICLE_ENABLE_RPI_HARDWARE
+    // The ready sound uses aplay, which is specific to the Raspberry Pi/Linux
+    // deployment in this application. Desktop builds remain silent.
+    const QString soundPath =
+        QCoreApplication::applicationDirPath() + "/../sounds/ready.wav";
+
+    QObject::connect(&cc, &CruiseController::readyTriggered, [&soundPath]() {
+        QTimer::singleShot(1300, [&soundPath]() {
             QProcess::startDetached("aplay", {soundPath});
         });
     });
 
-    // Initial sync (important!)
-    updateCC();
-
     // -------------------------------
-    // ?? Hardware integration (CRITICAL)
+    // Hardware integration
     // -------------------------------
-#ifdef Q_OS_LINUX
     QObject::connect(&cc, &CruiseController::outputThrottleChanged, [&]() {
         hw.update(cc.isActive(), cc.outputThrottle());
     });
@@ -86,6 +91,9 @@ int main(int argc, char *argv[])
         hw.update(cc.isActive(), cc.outputThrottle());
     });
 #endif
+
+    // Initial synchronisation after the backend objects are connected.
+    updateCC();
 
     // -------------------------------
     // Load QML
@@ -103,10 +111,10 @@ int main(int argc, char *argv[])
     engine.load(QUrl(QStringLiteral("qrc:/VehicleDashboardGUI/Main.qml")));
 #endif
 
-    // -------------------------------
-    // Start hardware
-    // -------------------------------
-#ifdef Q_OS_LINUX
+    if (engine.rootObjects().isEmpty())
+        return -1;
+
+#ifdef VEHICLE_ENABLE_RPI_HARDWARE
     hw.start();
     hw.update(false, 0);
 #endif
