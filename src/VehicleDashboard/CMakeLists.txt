@@ -22,8 +22,13 @@ if(VEHICLE_ENABLE_RPI_HARDWARE)
         message(FATAL_ERROR "VEHICLE_ENABLE_RPI_HARDWARE is only supported on Linux.")
     endif()
 
-    find_path(GPIOD_INCLUDE_DIR gpiod.h REQUIRED)
-    find_library(GPIOD_LIBRARY NAMES gpiod REQUIRED)
+    find_path(GPIOD_INCLUDE_DIR gpiod.h)
+    find_library(GPIOD_LIBRARY NAMES gpiod)
+
+    if(NOT GPIOD_INCLUDE_DIR OR NOT GPIOD_LIBRARY)
+        message(FATAL_ERROR
+            "Raspberry Pi hardware support requested, but libgpiod headers/library were not found.")
+    endif()
 
     message(STATUS "Building with Raspberry Pi hardware support")
 else()
