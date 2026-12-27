@@ -7,14 +7,31 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Quick SerialBus)
-find_library(GPIOD_LIB gpiod)
+qt_standard_project_setup(REQUIRES 6.4)
 
-qt_standard_project_setup(REQUIRES 6.4) # version reduced from 6.8 to 6.4
+# Desktop builds are the default. Enable hardware explicitly on the Raspberry Pi:
+#   cmake -S . -B build -DVEHICLE_ENABLE_RPI_HARDWARE=ON
+option(VEHICLE_ENABLE_RPI_HARDWARE
+       "Build Raspberry Pi GPIO and I2C hardware support"
+       OFF)
+
+find_package(Qt6 REQUIRED COMPONENTS Quick SerialBus)
+
+if(VEHICLE_ENABLE_RPI_HARDWARE)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "VEHICLE_ENABLE_RPI_HARDWARE is only supported on Linux.")
+    endif()
+
+    find_path(GPIOD_INCLUDE_DIR gpiod.h REQUIRED)
+    find_library(GPIOD_LIBRARY NAMES gpiod REQUIRED)
+
+    message(STATUS "Building with Raspberry Pi hardware support")
+else()
+    message(STATUS "Building in desktop simulation mode (no GPIO/I2C hardware)")
+endif()
 
 qt_add_executable(appVehicleDashboardGUI
     main.cpp
-    SwitchHandler.h
     CanBusManager.h
     CanBusManager.cpp
     CruiseController.h
@@ -23,10 +40,25 @@ qt_add_executable(appVehicleDashboardGUI
     HardwareController.cpp
 )
 
+if(VEHICLE_ENABLE_RPI_HARDWARE)
+    target_sources(appVehicleDashboardGUI PRIVATE
+        SwitchHandler.h
+    )
+    target_compile_definitions(appVehicleDashboardGUI PRIVATE
+        VEHICLE_ENABLE_RPI_HARDWARE
+    )
+    target_include_directories(appVehicleDashboardGUI PRIVATE
+        ${GPIOD_INCLUDE_DIR}
+    )
+    target_link_libraries(appVehicleDashboardGUI PRIVATE
+        ${GPIOD_LIBRARY}
+    )
+endif()
+
 qt_add_qml_module(appVehicleDashboardGUI
     URI VehicleDashboardGUI
     VERSION 1.0
-    RESOURCE_PREFIX "/"    # <--- ADDING THIS HELPS WITH THE QRC PATHS
+    RESOURCE_PREFIX "/"
     QML_FILES
         Main.qml
         Gauge.qml
@@ -50,7 +82,7 @@ set_target_properties(appVehicleDashboardGUI PROPERTIES
 )
 
 target_link_libraries(appVehicleDashboardGUI
-    PRIVATE Qt6::Quick Qt6::SerialBus ${GPIOD_LIB}
+    PRIVATE Qt6::Quick Qt6::SerialBus
 )
 
 include(GNUInstallDirs)
