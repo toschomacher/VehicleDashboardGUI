@@ -15,7 +15,7 @@ option(VEHICLE_ENABLE_RPI_HARDWARE
        "Build Raspberry Pi GPIO and I2C hardware support"
        OFF)
 
-find_package(Qt6 REQUIRED COMPONENTS Quick SerialBus)
+find_package(Qt6 REQUIRED COMPONENTS Core Quick SerialBus)
 
 if(VEHICLE_ENABLE_RPI_HARDWARE)
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
