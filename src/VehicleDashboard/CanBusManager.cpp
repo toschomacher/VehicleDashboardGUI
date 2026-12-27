@@ -11,15 +11,45 @@ CanBusManager::CanBusManager(QObject *parent)
 
 void CanBusManager::start()
 {
-    // Retry connection every second
+#ifdef VEHICLE_ENABLE_RPI_HARDWARE
+    // Raspberry Pi: connect to the vehicle CAN interface (SocketCAN).
+    // Retry connection every second.
     retryTimer = new QTimer(this);
     connect(retryTimer, &QTimer::timeout, this, &CanBusManager::tryConnect);
     retryTimer->start(1000);
 
-    // Watchdog for CAN alive detection
+    // Watchdog for CAN alive detection.
     watchdogTimer = new QTimer(this);
     connect(watchdogTimer, &QTimer::timeout, this, &CanBusManager::checkAlive);
     watchdogTimer->start(500);
+#else
+    // Desktop: provide representative example readings without attempting
+    // to open SocketCAN, can0, or any physical CAN hardware.
+    m_speed = 50.0f;
+    m_rpm = 2000.0f;
+    m_brake = false;
+    m_clutch = false;
+    m_coolant = 86;
+    m_afr = 14.7f;
+    m_voltage = 13.8f;
+    m_throttle = 18.0f;
+
+    m_connected = true;
+    m_alive = true;
+
+    emit speedChanged();
+    emit rpmChanged();
+    emit brakeChanged();
+    emit clutchChanged();
+    emit coolantChanged();
+    emit afrChanged();
+    emit voltageChanged();
+    emit throttleChanged();
+    emit connectionChanged();
+    emit aliveChanged();
+
+    qInfo() << "CanBusManager: desktop simulation enabled; using example vehicle data.";
+#endif
 }
 
 void CanBusManager::tryConnect()
