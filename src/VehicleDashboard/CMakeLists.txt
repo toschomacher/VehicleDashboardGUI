@@ -7,6 +7,8 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+find_package(Qt6 REQUIRED COMPONENTS Core Quick SerialBus)
+
 qt_standard_project_setup(REQUIRES 6.4)
 
 # Desktop builds are the default. Enable hardware explicitly on the Raspberry Pi:
@@ -14,8 +16,6 @@ qt_standard_project_setup(REQUIRES 6.4)
 option(VEHICLE_ENABLE_RPI_HARDWARE
        "Build Raspberry Pi GPIO and I2C hardware support"
        OFF)
-
-find_package(Qt6 REQUIRED COMPONENTS Core Quick SerialBus)
 
 if(VEHICLE_ENABLE_RPI_HARDWARE)
     if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -68,7 +68,6 @@ qt_add_qml_module(appVehicleDashboardGUI
         Main.qml
         Gauge.qml
     RESOURCES
-        resources.qrc
         images/background.png
         images/ccon.png
         images/ccoff.png
