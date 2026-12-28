@@ -5,6 +5,109 @@
 <p align="center">  <img src="resources/dashboard1.png" alt="Dashboard completed"> </p>
 <p align="center">  <img src="resources/dashboard2.png" alt="Dashboard completed"> </p>
 
+## Building the Application
+
+The application supports two build configurations, controlled through the CMake option `VEHICLE_ENABLE_RPI_HARDWARE`.
+
+### 1. Windows 11 / Ubuntu Desktop – Simulation Mode
+
+Desktop builds disable Raspberry Pi-specific hardware functionality and use simulated vehicle telemetry. This allows the graphical interface and cruise control software to be compiled, executed, debugged and tested without physical vehicle hardware.
+
+**Requirements:**
+- Qt 6 (minimum version 6.4)
+- Qt Quick
+- Qt SerialBus
+- CMake
+- C++17 compatible compiler (MinGW on Windows or GCC on Ubuntu)
+
+**Windows 11 (Qt Creator / MinGW):**
+
+Open the project using `src/VehicleDashboard/CMakeLists.txt` and select the appropriate Qt Desktop kit.
+
+Alternatively, from the repository root:
+
+```bash
+cmake -S src/VehicleDashboard -B build/desktop -DVEHICLE_ENABLE_RPI_HARDWARE=OFF -DCMAKE_BUILD_TYPE=Debug
+
+cmake --build build/desktop --config Debug --parallel
+```
+
+**Ubuntu Desktop:**
+
+Install the required development packages:
+
+```bash
+sudo apt update
+sudo apt install build-essential cmake qt6-base-dev qt6-declarative-dev qt6-serialbus-dev
+```
+
+Configure and compile:
+
+```bash
+cmake -S src/VehicleDashboard -B build/desktop -DVEHICLE_ENABLE_RPI_HARDWARE=OFF -DCMAKE_BUILD_TYPE=Debug
+
+cmake --build build/desktop --parallel
+```
+
+Run the application:
+
+```bash
+./build/desktop/appVehicleDashboardGUI
+```
+
+On Windows, the executable will be:
+
+```text
+build/desktop/appVehicleDashboardGUI.exe
+```
+
+### 2. Raspberry Pi – Hardware Mode
+
+The Raspberry Pi build enables the actual hardware interfaces, including GPIO, I²C, ADC/DAC communication and SocketCAN vehicle data acquisition.
+
+**Requirements:**
+- Raspberry Pi OS (64-bit)
+- Qt 6.4 or newer
+- Qt Quick and Qt SerialBus development libraries
+- CMake and GCC
+- libgpiod development library
+- Enabled I²C and configured GPIO interfaces
+
+Install the required development packages:
+
+```bash
+sudo apt update
+sudo apt install build-essential cmake qt6-base-dev qt6-declarative-dev qt6-serialbus-dev libgpiod-dev
+```
+
+Configure the project with Raspberry Pi hardware support enabled:
+
+```bash
+cmake -S src/VehicleDashboard -B build/rpi -DVEHICLE_ENABLE_RPI_HARDWARE=ON -DCMAKE_BUILD_TYPE=Release
+```
+
+Compile the application:
+
+```bash
+cmake --build build/rpi --parallel $(nproc)
+```
+
+Run the application:
+
+```bash
+./build/rpi/appVehicleDashboardGUI
+```
+
+### Build Configuration Summary
+
+| Platform | CMake option | Operating mode |
+|---|---|---|
+| Windows 11 | `OFF` | Desktop simulation |
+| Ubuntu Desktop | `OFF` | Desktop simulation |
+| Raspberry Pi | `ON` | Hardware enabled |
+
+**Important:** Separate build directories are recommended for each configuration. CMake caches build options, so separate directories prevent accidentally carrying desktop or Raspberry Pi configuration settings between builds.
+
 ## There are two main approaches to building a Qt project for the Raspberry Pi, and the recommended method for most users is Native Compilation.
 
 ### 1. 🖥️ Native Compilation (Recommended)
