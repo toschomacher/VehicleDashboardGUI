@@ -30,6 +30,8 @@ private slots:
 
     void toggleCanConnection();
 
+    void applyCanFilter();
+
     void handleCanFrame(
         const QCanBusFrame &frame,
         double timestampSeconds);

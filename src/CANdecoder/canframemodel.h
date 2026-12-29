@@ -55,11 +55,22 @@ public:
 
     void appendFrame(const CanFrameData &frame);
 
+    void setCanIdFilter(bool enabled, quint32 canId, quint32 mask);
+
     void clear();
 
 private:
 
+    bool matchesFilter(const CanFrameData &frame) const;
+
     QVector<CanFrameData> m_frames;
+
+    // Row indexes into m_frames that are currently visible in the table.
+    QVector<int> m_visibleRows;
+
+    bool m_filterEnabled = false;
+    quint32 m_filterCanId = 0;
+    quint32 m_filterMask = 0x7FF;
 
     quint64 m_nextFrameNumber = 1;
 

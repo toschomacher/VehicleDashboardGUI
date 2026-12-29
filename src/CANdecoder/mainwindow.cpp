@@ -72,6 +72,17 @@ MainWindow::MainWindow(QWidget *parent)
         );
 
     // ============================
+    // CAN ID FILTER
+    // ============================
+
+    connect(
+        ui->applyFilterButton,
+        &QPushButton::clicked,
+        this,
+        &MainWindow::applyCanFilter
+        );
+
+    // ============================
     // CAN CONNECTION EVENTS
     // ============================
 
@@ -217,6 +228,78 @@ void MainWindow::toggleCanConnection()
     ui->statusbar->showMessage(
         QString("Opening CAN interface %1...")
             .arg(interfaceName));
+}
+
+// ============================
+// APPLY CAN ID FILTER
+// ============================
+
+void MainWindow::applyCanFilter()
+{
+    const bool filterEnabled =
+        ui->enableFilterCheckBox->isChecked();
+
+    quint32 canId = 0;
+    quint32 mask = 0x7FF;
+
+    if (filterEnabled)
+    {
+        const QString idText =
+            ui->filterIdEdit->text().trimmed();
+
+        const QString maskText =
+            ui->filterMaskEdit->text().trimmed();
+
+        bool idValid = false;
+        bool maskValid = false;
+
+        canId = idText.toUInt(&idValid, 0);
+        mask = maskText.toUInt(&maskValid, 0);
+
+        // Validate the CAN ID (maximum 29-bit identifier)
+        if (idText.isEmpty() ||
+            !idValid ||
+            canId > 0x1FFFFFFF)
+        {
+            ui->statusbar->showMessage(
+                "Invalid CAN ID. Enter a decimal or hexadecimal "
+                "value between 0 and 0x1FFFFFFF.",
+                8000);
+            return;
+        }
+
+        // Validate the mask (maximum 29-bit mask)
+        if (maskText.isEmpty() ||
+            !maskValid ||
+            mask > 0x1FFFFFFF)
+        {
+            ui->statusbar->showMessage(
+                "Invalid CAN mask. Enter a decimal or hexadecimal "
+                "value between 0 and 0x1FFFFFFF.",
+                8000);
+            return;
+        }
+    }
+
+    m_canFrameModel->setCanIdFilter(
+        filterEnabled,
+        canId,
+        mask);
+
+    if (filterEnabled)
+    {
+        ui->statusbar->showMessage(
+            QString("CAN ID filter enabled: ID 0x%1, Mask 0x%2")
+                .arg(QString::number(canId, 16).toUpper(),
+                     QString::number(mask, 16).toUpper()),
+            8000);
+    }
+    else
+    {
+        ui->statusbar->showMessage(
+            "CAN ID filter disabled. Displaying all captured frames.",
+            8000);
+    }
 }
 
 // ============================

@@ -20,7 +20,7 @@ int CanFrameModel::rowCount(const QModelIndex &parent) const
     if (parent.isValid())
         return 0;
 
-    return m_frames.size();
+    return m_visibleRows.size();
 }
 
 // ============================
@@ -44,10 +44,11 @@ QVariant CanFrameModel::data(const QModelIndex &index, int role) const
     if (!index.isValid())
         return {};
 
-    if (index.row() >= m_frames.size())
+    if (index.row() < 0 || index.row() >= m_visibleRows.size())
         return {};
 
-    const CanFrameData &frame = m_frames.at(index.row());
+    const CanFrameData &frame =
+        m_frames.at(m_visibleRows.at(index.row()));
 
     // Column alignment
     if (role == Qt::TextAlignmentRole)
@@ -176,6 +177,45 @@ QVariant CanFrameModel::headerData(
 }
 
 // ============================
+// CAN ID FILTER MATCHING
+// ============================
+
+bool CanFrameModel::matchesFilter(const CanFrameData &frame) const
+{
+    if (!m_filterEnabled)
+        return true;
+
+    return (frame.canId & m_filterMask) ==
+           (m_filterCanId & m_filterMask);
+}
+
+// ============================
+// SET CAN ID FILTER
+// ============================
+
+void CanFrameModel::setCanIdFilter(
+    bool enabled,
+    quint32 canId,
+    quint32 mask)
+{
+    beginResetModel();
+
+    m_filterEnabled = enabled;
+    m_filterCanId = canId;
+    m_filterMask = mask;
+
+    m_visibleRows.clear();
+
+    for (int i = 0; i < m_frames.size(); ++i)
+    {
+        if (matchesFilter(m_frames.at(i)))
+            m_visibleRows.append(i);
+    }
+
+    endResetModel();
+}
+
+// ============================
 // APPEND CAN FRAME
 // ============================
 
@@ -185,23 +225,56 @@ void CanFrameModel::appendFrame(const CanFrameData &frame)
 
     newFrame.number = m_nextFrameNumber++;
 
-    // Limit stored rows to prevent unlimited memory growth
+    // Keep the capture buffer bounded.
     if (m_frames.size() >= m_maximumRows)
     {
-        beginRemoveRows(QModelIndex(), 0, 0);
+        // Remove a visible table row only when the oldest captured
+        // frame is currently part of the filtered view.
+        const bool oldestFrameVisible =
+            !m_visibleRows.isEmpty() && m_visibleRows.first() == 0;
 
-        m_frames.removeAt(0);
+        if (oldestFrameVisible)
+        {
+            beginRemoveRows(QModelIndex(), 0, 0);
 
-        endRemoveRows();
+            m_frames.removeAt(0);
+            m_visibleRows.removeFirst();
+
+            for (int &row : m_visibleRows)
+                --row;
+
+            endRemoveRows();
+        }
+        else
+        {
+            // The oldest captured frame is filtered out, so the
+            // table row count does not change.
+            m_frames.removeAt(0);
+
+            for (int &row : m_visibleRows)
+                --row;
+        }
     }
 
-    const int newRow = m_frames.size();
+    const bool visible = matchesFilter(newFrame);
 
-    beginInsertRows(QModelIndex(), newRow, newRow);
+    if (visible)
+    {
+        const int newVisibleRow = m_visibleRows.size();
+
+        beginInsertRows(
+            QModelIndex(),
+            newVisibleRow,
+            newVisibleRow);
+    }
 
     m_frames.append(newFrame);
 
-    endInsertRows();
+    if (visible)
+    {
+        m_visibleRows.append(m_frames.size() - 1);
+        endInsertRows();
+    }
 }
 
 // ============================
@@ -213,6 +286,7 @@ void CanFrameModel::clear()
     beginResetModel();
 
     m_frames.clear();
+    m_visibleRows.clear();
 
     m_nextFrameNumber = 1;
 
