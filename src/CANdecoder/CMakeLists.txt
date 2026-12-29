@@ -25,6 +25,9 @@ set(PROJECT_SOURCES
     canidstatisticsmodel.cpp
     canidstatisticsmodel.h
 
+    dbcparser.cpp
+    dbcparser.h
+
     canbusmanager.cpp
     canbusmanager.h
 )

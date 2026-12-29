@@ -4,6 +4,7 @@
 
 #include <QMainWindow>
 #include <QSet>
+#include "dbcparser.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -45,6 +46,9 @@ private slots:
     void handleCanError(const QString &message);
 
     void updateFrameInspector();
+    void loadDbcFile();
+    void populateDbcMessages();
+    void showDbcSignals(int messageRow);
 
 private:
 
@@ -69,6 +73,11 @@ private:
     QLabel *m_inspectorDlcValue = nullptr;
     QLabel *m_inspectorPayloadHexValue = nullptr;
     QTableWidget *m_inspectorBytesTable = nullptr;
+
+    DbcParser m_dbcParser;
+    QLabel *m_dbcFileLabel = nullptr;
+    QTableWidget *m_dbcMessagesTable = nullptr;
+    QTableWidget *m_dbcSignalsTable = nullptr;
 
     quint64 m_totalFrames = 0;
 

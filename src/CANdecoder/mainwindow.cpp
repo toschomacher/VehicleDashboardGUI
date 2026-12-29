@@ -24,6 +24,11 @@
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QAbstractItemView>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QMessageBox>
+#include <QSplitter>
+#include <QHBoxLayout>
 
 // ============================
 // CONSTRUCTOR
@@ -213,6 +218,97 @@ MainWindow::MainWindow(QWidget *parent)
         CanIdStatisticsModel::FirstSeenColumn, 120);
     statisticsHeader->resizeSection(
         CanIdStatisticsModel::LastSeenColumn, 120);
+
+    // ============================
+    // MESSAGE DATABASE TAB
+    // ============================
+
+    QVBoxLayout *databaseLayout = new QVBoxLayout(ui->messageDatabasePage);
+    databaseLayout->setContentsMargins(6, 6, 6, 6);
+    databaseLayout->setSpacing(6);
+
+    QHBoxLayout *databaseToolbar = new QHBoxLayout();
+    QPushButton *loadDbcButton =
+        new QPushButton("Load DBC...", ui->messageDatabasePage);
+
+    m_dbcFileLabel =
+        new QLabel("No DBC file loaded", ui->messageDatabasePage);
+    m_dbcFileLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_dbcFileLabel->setWordWrap(true);
+
+    databaseToolbar->addWidget(loadDbcButton);
+    databaseToolbar->addWidget(m_dbcFileLabel, 1);
+    databaseLayout->addLayout(databaseToolbar);
+
+    QSplitter *databaseSplitter =
+        new QSplitter(Qt::Vertical, ui->messageDatabasePage);
+
+    QGroupBox *messagesGroup =
+        new QGroupBox("Messages", databaseSplitter);
+    QVBoxLayout *messagesLayout = new QVBoxLayout(messagesGroup);
+
+    m_dbcMessagesTable = new QTableWidget(messagesGroup);
+    m_dbcMessagesTable->setColumnCount(6);
+    m_dbcMessagesTable->setHorizontalHeaderLabels(
+        {"CAN ID", "Format", "Message", "DLC", "Transmitter", "Signals"});
+    m_dbcMessagesTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_dbcMessagesTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_dbcMessagesTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_dbcMessagesTable->setAlternatingRowColors(true);
+    m_dbcMessagesTable->verticalHeader()->setVisible(false);
+    m_dbcMessagesTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    m_dbcMessagesTable->horizontalHeader()->setStretchLastSection(true);
+    m_dbcMessagesTable->setSortingEnabled(false);
+    m_dbcMessagesTable->setColumnWidth(0, 115);
+    m_dbcMessagesTable->setColumnWidth(1, 90);
+    m_dbcMessagesTable->setColumnWidth(2, 170);
+    m_dbcMessagesTable->setColumnWidth(3, 55);
+    m_dbcMessagesTable->setColumnWidth(4, 110);
+    messagesLayout->addWidget(m_dbcMessagesTable);
+
+    QGroupBox *signalsGroup =
+        new QGroupBox("Signals in selected message", databaseSplitter);
+    QVBoxLayout *signalsLayout = new QVBoxLayout(signalsGroup);
+
+    m_dbcSignalsTable = new QTableWidget(signalsGroup);
+    m_dbcSignalsTable->setColumnCount(11);
+    m_dbcSignalsTable->setHorizontalHeaderLabels(
+        {"Signal", "Start bit", "Length", "Byte order", "Signedness",
+         "Factor", "Offset", "Minimum", "Maximum", "Unit", "Receiver(s)"});
+    m_dbcSignalsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_dbcSignalsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_dbcSignalsTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_dbcSignalsTable->setAlternatingRowColors(true);
+    m_dbcSignalsTable->verticalHeader()->setVisible(false);
+    m_dbcSignalsTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    m_dbcSignalsTable->horizontalHeader()->setStretchLastSection(true);
+    m_dbcSignalsTable->setSortingEnabled(false);
+    m_dbcSignalsTable->setColumnWidth(0, 145);
+    m_dbcSignalsTable->setColumnWidth(1, 75);
+    m_dbcSignalsTable->setColumnWidth(2, 65);
+    m_dbcSignalsTable->setColumnWidth(3, 105);
+    m_dbcSignalsTable->setColumnWidth(4, 85);
+    m_dbcSignalsTable->setColumnWidth(5, 75);
+    m_dbcSignalsTable->setColumnWidth(6, 75);
+    m_dbcSignalsTable->setColumnWidth(7, 80);
+    m_dbcSignalsTable->setColumnWidth(8, 80);
+    m_dbcSignalsTable->setColumnWidth(9, 75);
+    signalsLayout->addWidget(m_dbcSignalsTable);
+
+    databaseSplitter->addWidget(messagesGroup);
+    databaseSplitter->addWidget(signalsGroup);
+    databaseSplitter->setStretchFactor(0, 1);
+    databaseSplitter->setStretchFactor(1, 1);
+    databaseLayout->addWidget(databaseSplitter, 1);
+
+    connect(loadDbcButton, &QPushButton::clicked,
+            this, &MainWindow::loadDbcFile);
+
+    connect(m_dbcMessagesTable, &QTableWidget::currentCellChanged,
+            this, [this](int currentRow, int, int, int)
+            {
+                showDbcSignals(currentRow);
+            });
 
     // ============================
     // CAN INTERFACE SELECTION
@@ -556,6 +652,124 @@ void MainWindow::handleCanFrame(
 
     m_uniqueCanIds.insert(
         idPrefix + QString::number(frame.frameId(), 16));
+}
+
+// ============================
+// LOAD DBC FILE
+// ============================
+
+void MainWindow::loadDbcFile()
+{
+    const QString filePath = QFileDialog::getOpenFileName(
+        this, "Load CAN database", QString(),
+        "DBC files (*.dbc);;All files (*)");
+
+    if (filePath.isEmpty())
+        return;
+
+    QString error;
+    QStringList warnings;
+
+    if (!m_dbcParser.loadFile(filePath, &error, &warnings))
+    {
+        QMessageBox::warning(this, "DBC loading failed", error);
+        return;
+    }
+
+    m_dbcFileLabel->setText(QFileInfo(filePath).fileName());
+    populateDbcMessages();
+
+    if (!m_dbcParser.messages().isEmpty())
+    {
+        m_dbcMessagesTable->selectRow(0);
+        showDbcSignals(0);
+    }
+
+    int totalSignals = 0;
+    for (const DbcMessage &message : m_dbcParser.messages())
+        totalSignals += message.signalDefinitions.size();
+
+    QString status = QString("Loaded %1: %2 messages, %3 signals")
+                         .arg(QFileInfo(filePath).fileName())
+                         .arg(m_dbcParser.messages().size())
+                         .arg(totalSignals);
+
+    if (!warnings.isEmpty())
+        status += QString(" (%1 definitions skipped)").arg(warnings.size());
+
+    ui->statusbar->showMessage(status, 10000);
+}
+
+void MainWindow::populateDbcMessages()
+{
+    const auto &messages = m_dbcParser.messages();
+    m_dbcMessagesTable->setRowCount(messages.size());
+
+    for (int row = 0; row < messages.size(); ++row)
+    {
+        const DbcMessage &message = messages.at(row);
+        const int width = message.extended ? 8 : 3;
+        const QString canId = QStringLiteral("0x") +
+            QString::number(message.canId, 16)
+                .rightJustified(width, QLatin1Char('0')).toUpper();
+
+        const QStringList values = {
+            canId,
+            message.extended ? QStringLiteral("Extended") : QStringLiteral("Standard"),
+            message.name,
+            QString::number(message.dlc),
+            message.transmitter,
+            QString::number(message.signalDefinitions.size())
+        };
+
+        for (int column = 0; column < values.size(); ++column)
+        {
+            auto *item = new QTableWidgetItem(values.at(column));
+            item->setTextAlignment(Qt::AlignCenter);
+            m_dbcMessagesTable->setItem(row, column, item);
+        }
+    }
+
+    if (messages.isEmpty())
+        m_dbcSignalsTable->setRowCount(0);
+}
+
+void MainWindow::showDbcSignals(int messageRow)
+{
+    const auto &messages = m_dbcParser.messages();
+    if (messageRow < 0 || messageRow >= messages.size())
+    {
+        m_dbcSignalsTable->setRowCount(0);
+        return;
+    }
+
+    const DbcMessage &message = messages.at(messageRow);
+    m_dbcSignalsTable->setRowCount(message.signalDefinitions.size());
+
+    for (int row = 0; row < message.signalDefinitions.size(); ++row)
+    {
+        const DbcSignal &signal = message.signalDefinitions.at(row);
+        const QStringList values = {
+            signal.name,
+            QString::number(signal.startBit),
+            QString::number(signal.bitLength),
+            signal.littleEndian ? QStringLiteral("Little endian") : QStringLiteral("Big endian"),
+            signal.isSigned ? QStringLiteral("Signed") : QStringLiteral("Unsigned"),
+            QString::number(signal.factor, 'g', 8),
+            QString::number(signal.offset, 'g', 8),
+            QString::number(signal.minimum, 'g', 8),
+            QString::number(signal.maximum, 'g', 8),
+            signal.unit,
+            signal.receivers
+        };
+
+        for (int column = 0; column < values.size(); ++column)
+        {
+            auto *item = new QTableWidgetItem(values.at(column));
+            item->setTextAlignment(Qt::AlignCenter);
+            m_dbcSignalsTable->setItem(row, column, item);
+        }
+    }
 }
 
 // ============================
