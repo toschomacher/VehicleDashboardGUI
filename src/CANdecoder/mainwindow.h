@@ -13,6 +13,8 @@ QT_END_NAMESPACE
 
 class CanFrameModel;
 class CanBusManager;
+class CanIdStatisticsModel;
+class QSortFilterProxyModel;
 class QTimer;
 class QCanBusFrame;
 
@@ -47,6 +49,10 @@ private:
     CanFrameModel *m_canFrameModel;
 
     CanBusManager *m_canBusManager;
+
+    CanIdStatisticsModel *m_canIdStatisticsModel;
+
+    QSortFilterProxyModel *m_canIdStatisticsProxy;
 
     QTimer *m_statisticsTimer;
 

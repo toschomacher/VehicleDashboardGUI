@@ -4,10 +4,13 @@
 
 #include "canframemodel.h"
 #include "canbusmanager.h"
+#include "canidstatisticsmodel.h"
 
 #include <QCanBusFrame>
 #include <QHeaderView>
 #include <QPushButton>
+#include <QSortFilterProxyModel>
+#include <QTableView>
 #include <QComboBox>
 #include <QTimer>
 #include <QStatusBar>
@@ -22,6 +25,8 @@ MainWindow::MainWindow(QWidget *parent)
     , ui(new Ui::MainWindow)
     , m_canFrameModel(new CanFrameModel(this))
     , m_canBusManager(new CanBusManager(this))
+    , m_canIdStatisticsModel(new CanIdStatisticsModel(this))
+    , m_canIdStatisticsProxy(new QSortFilterProxyModel(this))
     , m_statisticsTimer(new QTimer(this))
 {
     ui->setupUi(this);
@@ -51,6 +56,46 @@ MainWindow::MainWindow(QWidget *parent)
     header->resizeSection(CanFrameModel::DlcColumn, 50);
     header->resizeSection(CanFrameModel::DataHexColumn, 250);
     header->resizeSection(CanFrameModel::AsciiColumn, 150);
+
+    // ============================
+    // CAN ID STATISTICS TABLE
+    // ============================
+
+    m_canIdStatisticsProxy->setSourceModel(m_canIdStatisticsModel);
+    m_canIdStatisticsProxy->setSortRole(Qt::UserRole);
+    m_canIdStatisticsProxy->setDynamicSortFilter(true);
+
+    ui->canIdStatisticsTableView->setModel(m_canIdStatisticsProxy);
+    ui->canIdStatisticsTableView->setSortingEnabled(true);
+    ui->canIdStatisticsTableView->setAlternatingRowColors(true);
+    ui->canIdStatisticsTableView->setSelectionBehavior(
+        QAbstractItemView::SelectRows);
+    ui->canIdStatisticsTableView->setSelectionMode(
+        QAbstractItemView::SingleSelection);
+
+    QHeaderView *statisticsHeader =
+        ui->canIdStatisticsTableView->horizontalHeader();
+
+    statisticsHeader->setSectionResizeMode(QHeaderView::Interactive);
+    statisticsHeader->setStretchLastSection(true);
+    statisticsHeader->setMinimumSectionSize(60);
+
+    statisticsHeader->resizeSection(
+        CanIdStatisticsModel::CanIdColumn, 120);
+    statisticsHeader->resizeSection(
+        CanIdStatisticsModel::FormatColumn, 100);
+    statisticsHeader->resizeSection(
+        CanIdStatisticsModel::FrameCountColumn, 110);
+    statisticsHeader->resizeSection(
+        CanIdStatisticsModel::FramesPerSecondColumn, 105);
+    statisticsHeader->resizeSection(
+        CanIdStatisticsModel::AveragePeriodColumn, 130);
+    statisticsHeader->resizeSection(
+        CanIdStatisticsModel::DlcColumn, 75);
+    statisticsHeader->resizeSection(
+        CanIdStatisticsModel::FirstSeenColumn, 120);
+    statisticsHeader->resizeSection(
+        CanIdStatisticsModel::LastSeenColumn, 120);
 
     // ============================
     // CAN INTERFACE SELECTION
@@ -359,8 +404,14 @@ void MainWindow::handleCanFrame(
     data.error =
         frame.frameType() == QCanBusFrame::ErrorFrame;
 
-    // Add frame to the table model
+    // Add frame to the CAN Frames table.
     m_canFrameModel->appendFrame(data);
+
+    // Update per-ID statistics independently of the display filter.
+    m_canIdStatisticsModel->recordFrame(
+        frame.frameId(),
+        frame.hasExtendedFrameFormat(),
+        static_cast<int>(frame.payload().size()));
 
     // Update statistics counters
     ++m_totalFrames;
@@ -395,6 +446,9 @@ void MainWindow::updateStatistics()
     // Bus load will be implemented once we have
     // reliable bitrate and frame-length calculations.
     ui->busLoadValue->setText("--");
+
+    // Refresh the per-ID frames/sec values.
+    m_canIdStatisticsModel->updateRates();
 
     m_framesSinceLastUpdate = 0;
 }

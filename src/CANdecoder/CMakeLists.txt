@@ -22,6 +22,9 @@ set(PROJECT_SOURCES
     canframemodel.cpp
     canframemodel.h
 
+    canidstatisticsmodel.cpp
+    canidstatisticsmodel.h
+
     canbusmanager.cpp
     canbusmanager.h
 )
