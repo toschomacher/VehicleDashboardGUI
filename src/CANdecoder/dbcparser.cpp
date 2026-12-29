@@ -40,7 +40,7 @@ bool DbcParser::loadFile(const QString &filePath,
         if (trimmedLine.isEmpty())
             continue;
 
-        if (trimmedLine.startsWith(QStringLiteral("BO_"))) {
+        if (trimmedLine.startsWith(QStringLiteral("BO_ "))) {
             const auto match = messageRegex.match(line);
             if (!match.hasMatch()) {
                 currentMessageIndex = -1;
@@ -75,7 +75,7 @@ bool DbcParser::loadFile(const QString &filePath,
             continue;
         }
 
-        if (trimmedLine.startsWith(QStringLiteral("SG_"))) {
+        if (trimmedLine.startsWith(QStringLiteral("SG_ "))) {
             if (currentMessageIndex < 0 || currentMessageIndex >= parsedMessages.size()) {
                 ++warningCount;
                 if (warnings)
