@@ -177,6 +177,26 @@ QVariant CanFrameModel::headerData(
 }
 
 // ============================
+// GET VISIBLE FRAME
+// ============================
+
+bool CanFrameModel::getVisibleFrame(
+    int visibleRow,
+    CanFrameData &frame) const
+{
+    if (visibleRow < 0 || visibleRow >= m_visibleRows.size())
+        return false;
+
+    const int storedRow = m_visibleRows.at(visibleRow);
+
+    if (storedRow < 0 || storedRow >= m_frames.size())
+        return false;
+
+    frame = m_frames.at(storedRow);
+    return true;
+}
+
+// ============================
 // CAN ID FILTER MATCHING
 // ============================
 

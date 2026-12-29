@@ -17,6 +17,8 @@ class CanIdStatisticsModel;
 class QSortFilterProxyModel;
 class QTimer;
 class QCanBusFrame;
+class QLabel;
+class QTableWidget;
 
 class MainWindow : public QMainWindow
 {
@@ -42,6 +44,8 @@ private slots:
 
     void handleCanError(const QString &message);
 
+    void updateFrameInspector();
+
 private:
 
     Ui::MainWindow *ui;
@@ -55,6 +59,16 @@ private:
     QSortFilterProxyModel *m_canIdStatisticsProxy;
 
     QTimer *m_statisticsTimer;
+
+    // Selected CAN frame inspector widgets
+    QLabel *m_inspectorFrameNumberValue = nullptr;
+    QLabel *m_inspectorTimestampValue = nullptr;
+    QLabel *m_inspectorCanIdValue = nullptr;
+    QLabel *m_inspectorFormatValue = nullptr;
+    QLabel *m_inspectorFrameTypeValue = nullptr;
+    QLabel *m_inspectorDlcValue = nullptr;
+    QLabel *m_inspectorPayloadHexValue = nullptr;
+    QTableWidget *m_inspectorBytesTable = nullptr;
 
     quint64 m_totalFrames = 0;
 

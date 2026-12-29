@@ -62,6 +62,8 @@ public:
 
     void appendFrame(const CanFrameData &frame);
 
+    bool getVisibleFrame(int visibleRow, CanFrameData &frame) const;
+
     void setCanIdFilter(
         bool enabled,
         quint32 canId,

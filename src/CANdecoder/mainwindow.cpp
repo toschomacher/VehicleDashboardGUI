@@ -16,6 +16,14 @@
 #include <QStatusBar>
 #include <QDebug>
 #include <QScrollBar>
+#include <QItemSelectionModel>
+#include <QLabel>
+#include <QFormLayout>
+#include <QGroupBox>
+#include <QVBoxLayout>
+#include <QTableWidget>
+#include <QTableWidgetItem>
+#include <QAbstractItemView>
 
 // ============================
 // CONSTRUCTOR
@@ -57,6 +65,114 @@ MainWindow::MainWindow(QWidget *parent)
     header->resizeSection(CanFrameModel::DlcColumn, 50);
     header->resizeSection(CanFrameModel::DataHexColumn, 250);
     header->resizeSection(CanFrameModel::AsciiColumn, 150);
+
+    // ============================
+    // FRAME INSPECTOR PANEL
+    // ============================
+
+    QVBoxLayout *inspectorLayout =
+        new QVBoxLayout(ui->frameInspectorPanel);
+
+    inspectorLayout->setContentsMargins(6, 6, 6, 6);
+    inspectorLayout->setSpacing(8);
+
+    QLabel *inspectorTitle =
+        new QLabel("Frame Inspector", ui->frameInspectorPanel);
+
+    QFont inspectorTitleFont = inspectorTitle->font();
+    inspectorTitleFont.setBold(true);
+    inspectorTitleFont.setPointSize(inspectorTitleFont.pointSize() + 1);
+    inspectorTitle->setFont(inspectorTitleFont);
+
+    inspectorLayout->addWidget(inspectorTitle);
+
+    // Frame metadata
+    QGroupBox *detailsGroup =
+        new QGroupBox("Frame details", ui->frameInspectorPanel);
+
+    QFormLayout *detailsLayout =
+        new QFormLayout(detailsGroup);
+
+    detailsLayout->setFieldGrowthPolicy(
+        QFormLayout::AllNonFixedFieldsGrow);
+
+    const auto createValueLabel = [](QWidget *parent)
+    {
+        QLabel *label = new QLabel("--", parent);
+        label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        label->setWordWrap(true);
+        return label;
+    };
+
+    m_inspectorFrameNumberValue = createValueLabel(detailsGroup);
+    m_inspectorTimestampValue = createValueLabel(detailsGroup);
+    m_inspectorCanIdValue = createValueLabel(detailsGroup);
+    m_inspectorFormatValue = createValueLabel(detailsGroup);
+    m_inspectorFrameTypeValue = createValueLabel(detailsGroup);
+    m_inspectorDlcValue = createValueLabel(detailsGroup);
+
+    detailsLayout->addRow("Frame #:", m_inspectorFrameNumberValue);
+    detailsLayout->addRow("Timestamp:", m_inspectorTimestampValue);
+    detailsLayout->addRow("CAN ID:", m_inspectorCanIdValue);
+    detailsLayout->addRow("Format:", m_inspectorFormatValue);
+    detailsLayout->addRow("Frame type:", m_inspectorFrameTypeValue);
+    detailsLayout->addRow("DLC:", m_inspectorDlcValue);
+
+    inspectorLayout->addWidget(detailsGroup);
+
+    // Payload overview and individual bytes
+    QGroupBox *payloadGroup =
+        new QGroupBox("Payload bytes", ui->frameInspectorPanel);
+
+    QVBoxLayout *payloadLayout =
+        new QVBoxLayout(payloadGroup);
+
+    m_inspectorPayloadHexValue = createValueLabel(payloadGroup);
+    m_inspectorPayloadHexValue->setText("--");
+    payloadLayout->addWidget(m_inspectorPayloadHexValue);
+
+    m_inspectorBytesTable = new QTableWidget(payloadGroup);
+    m_inspectorBytesTable->setColumnCount(3);
+    m_inspectorBytesTable->setHorizontalHeaderLabels(
+        {"Byte", "Hex", "Binary"});
+    m_inspectorBytesTable->setEditTriggers(
+        QAbstractItemView::NoEditTriggers);
+    m_inspectorBytesTable->setSelectionMode(
+        QAbstractItemView::NoSelection);
+    m_inspectorBytesTable->setFocusPolicy(Qt::NoFocus);
+    m_inspectorBytesTable->verticalHeader()->setVisible(false);
+    m_inspectorBytesTable->horizontalHeader()->setSectionResizeMode(
+        QHeaderView::Interactive);
+    m_inspectorBytesTable->horizontalHeader()->setStretchLastSection(true);
+    m_inspectorBytesTable->setColumnWidth(0, 42);
+    m_inspectorBytesTable->setColumnWidth(1, 48);
+    m_inspectorBytesTable->setMinimumHeight(150);
+
+    payloadLayout->addWidget(m_inspectorBytesTable);
+
+    inspectorLayout->addWidget(payloadGroup, 1);
+
+    // Update the inspector whenever the selected CAN frame changes.
+    connect(
+        ui->canFramesTableView->selectionModel(),
+        &QItemSelectionModel::selectionChanged,
+        this,
+        [this]()
+        {
+            updateFrameInspector();
+        }
+        );
+
+    // Clear the inspector after the displayed frame list is reset.
+    connect(
+        m_canFrameModel,
+        &QAbstractItemModel::modelReset,
+        this,
+        [this]()
+        {
+            updateFrameInspector();
+        }
+        );
 
     // ============================
     // CAN ID STATISTICS TABLE
@@ -440,6 +556,123 @@ void MainWindow::handleCanFrame(
 
     m_uniqueCanIds.insert(
         idPrefix + QString::number(frame.frameId(), 16));
+}
+
+// ============================
+// UPDATE FRAME INSPECTOR
+// ============================
+
+void MainWindow::updateFrameInspector()
+{
+    const QModelIndexList selectedRows =
+        ui->canFramesTableView->selectionModel()->selectedRows();
+
+    if (selectedRows.isEmpty())
+    {
+        m_inspectorFrameNumberValue->setText("--");
+        m_inspectorTimestampValue->setText("--");
+        m_inspectorCanIdValue->setText("--");
+        m_inspectorFormatValue->setText("--");
+        m_inspectorFrameTypeValue->setText("--");
+        m_inspectorDlcValue->setText("--");
+        m_inspectorPayloadHexValue->setText("--");
+        m_inspectorBytesTable->setRowCount(0);
+        return;
+    }
+
+    CanFrameData frame;
+
+    if (!m_canFrameModel->getVisibleFrame(
+            selectedRows.first().row(), frame))
+    {
+        m_inspectorFrameNumberValue->setText("--");
+        m_inspectorTimestampValue->setText("--");
+        m_inspectorCanIdValue->setText("--");
+        m_inspectorFormatValue->setText("--");
+        m_inspectorFrameTypeValue->setText("--");
+        m_inspectorDlcValue->setText("--");
+        m_inspectorPayloadHexValue->setText("--");
+        m_inspectorBytesTable->setRowCount(0);
+        return;
+    }
+
+    const int idWidth = frame.extended ? 8 : 3;
+
+    const QString formattedCanId =
+        QStringLiteral("0x") +
+        QString::number(frame.canId, 16)
+            .rightJustified(idWidth, QLatin1Char('0'))
+            .toUpper();
+
+    const QString frameType =
+        frame.error
+            ? QStringLiteral("Error frame")
+            : (frame.remote
+                   ? QStringLiteral("Remote request")
+                   : QStringLiteral("Data frame"));
+
+    m_inspectorFrameNumberValue->setText(
+        QString::number(frame.number));
+
+    m_inspectorTimestampValue->setText(
+        QString::number(frame.timestampSeconds, 'f', 6) +
+        QStringLiteral(" s"));
+
+    m_inspectorCanIdValue->setText(formattedCanId);
+
+    m_inspectorFormatValue->setText(
+        frame.extended
+            ? QStringLiteral("Extended (29-bit)")
+            : QStringLiteral("Standard (11-bit)"));
+
+    m_inspectorFrameTypeValue->setText(frameType);
+
+    m_inspectorDlcValue->setText(QString::number(frame.dlc));
+
+    if (frame.payload.isEmpty())
+    {
+        m_inspectorPayloadHexValue->setText("(no payload)");
+    }
+    else
+    {
+        m_inspectorPayloadHexValue->setText(
+            QString::fromLatin1(
+                frame.payload.toHex(' ').toUpper()));
+    }
+
+    m_inspectorBytesTable->setRowCount(frame.payload.size());
+
+    for (int i = 0; i < frame.payload.size(); ++i)
+    {
+        const auto byteValue =
+            static_cast<unsigned char>(frame.payload.at(i));
+
+        const QString hexValue =
+            QString::number(byteValue, 16)
+                .rightJustified(2, QLatin1Char('0'))
+                .toUpper();
+
+        const QString binaryValue =
+            QString::number(byteValue, 2)
+                .rightJustified(8, QLatin1Char('0'));
+
+        const QStringList values =
+            {
+                QString::number(i),
+                hexValue,
+                binaryValue
+            };
+
+        for (int column = 0; column < values.size(); ++column)
+        {
+            QTableWidgetItem *item =
+                new QTableWidgetItem(values.at(column));
+
+            item->setTextAlignment(Qt::AlignCenter);
+
+            m_inspectorBytesTable->setItem(i, column, item);
+        }
+    }
 }
 
 // ============================
