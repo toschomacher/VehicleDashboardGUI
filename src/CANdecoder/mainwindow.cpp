@@ -15,6 +15,7 @@
 #include <QTimer>
 #include <QStatusBar>
 #include <QDebug>
+#include <QScrollBar>
 
 // ============================
 // CONSTRUCTOR
@@ -404,8 +405,21 @@ void MainWindow::handleCanFrame(
     data.error =
         frame.frameType() == QCanBusFrame::ErrorFrame;
 
+    // Preserve auto-scroll only when the user was already at the bottom.
+    QScrollBar *scrollBar =
+        ui->canFramesTableView->verticalScrollBar();
+
+    const bool wasAtBottom =
+        scrollBar->value() >= scrollBar->maximum();
+
     // Add frame to the CAN Frames table.
     m_canFrameModel->appendFrame(data);
+
+    // Continue following incoming frames when the user was at the bottom.
+    if (wasAtBottom)
+    {
+        ui->canFramesTableView->scrollToBottom();
+    }
 
     // Update per-ID statistics independently of the display filter.
     m_canIdStatisticsModel->recordFrame(
