@@ -29,6 +29,127 @@
 #include <QMessageBox>
 #include <QSplitter>
 #include <QHBoxLayout>
+#include <QByteArray>
+
+// ============================
+// DBC SIGNAL DECODING HELPERS
+// ============================
+
+static quint64 makeDbcMessageKey(quint32 canId, bool extended)
+{
+    return (static_cast<quint64>(extended) << 32) |
+           static_cast<quint64>(canId);
+}
+
+static bool extractDbcSignal(
+    const DbcSignal &signal,
+    const QByteArray &payload,
+    quint64 &rawValue,
+    qint64 &signedRawValue,
+    double &physicalValue)
+{
+    if (signal.startBit < 0 ||
+        signal.bitLength <= 0 ||
+        signal.bitLength > 64)
+    {
+        return false;
+    }
+
+    const int payloadBitCount = payload.size() * 8;
+    rawValue = 0;
+
+    if (signal.littleEndian)
+    {
+        // DBC Intel: startBit identifies the signal LSB.
+        for (int i = 0; i < signal.bitLength; ++i)
+        {
+            const int bitPosition = signal.startBit + i;
+
+            if (bitPosition < 0 || bitPosition >= payloadBitCount)
+                return false;
+
+            const int byteIndex = bitPosition / 8;
+            const int bitInByte = bitPosition % 8;
+
+            const quint8 byteValue =
+                static_cast<quint8>(payload.at(byteIndex));
+
+            const quint64 bit =
+                (byteValue >> bitInByte) & 0x01U;
+
+            rawValue |= (bit << i);
+        }
+    }
+    else
+    {
+        // DBC Motorola: startBit identifies the signal MSB.
+        // After bit 0, jump to bit 7 of the next byte.
+        int bitPosition = signal.startBit;
+
+        for (int i = 0; i < signal.bitLength; ++i)
+        {
+            if (bitPosition < 0 || bitPosition >= payloadBitCount)
+                return false;
+
+            const int byteIndex = bitPosition / 8;
+            const int bitInByte = bitPosition % 8;
+
+            const quint8 byteValue =
+                static_cast<quint8>(payload.at(byteIndex));
+
+            const quint64 bit =
+                (byteValue >> bitInByte) & 0x01U;
+
+            rawValue = (rawValue << 1) | bit;
+
+            if (bitInByte == 0)
+                bitPosition += 15;
+            else
+                --bitPosition;
+        }
+    }
+
+    if (signal.isSigned)
+    {
+        const quint64 signBit =
+            quint64(1) << (signal.bitLength - 1);
+
+        if ((rawValue & signBit) != 0)
+        {
+            if (signal.bitLength == 64)
+            {
+                signedRawValue =
+                    -1 - static_cast<qint64>(~rawValue);
+            }
+            else
+            {
+                const quint64 modulus =
+                    quint64(1) << signal.bitLength;
+
+                signedRawValue =
+                    -static_cast<qint64>(modulus - rawValue);
+            }
+        }
+        else
+        {
+            signedRawValue = static_cast<qint64>(rawValue);
+        }
+
+        physicalValue =
+            static_cast<double>(signedRawValue) * signal.factor +
+            signal.offset;
+    }
+    else
+    {
+        signedRawValue = 0;
+
+        physicalValue =
+            static_cast<double>(rawValue) * signal.factor +
+            signal.offset;
+    }
+
+    return true;
+}
 
 // ============================
 // CONSTRUCTOR
@@ -178,6 +299,52 @@ MainWindow::MainWindow(QWidget *parent)
             updateFrameInspector();
         }
         );
+
+    // ============================
+    // DECODED SIGNALS TAB
+    // ============================
+
+    QVBoxLayout *decodedLayout =
+        new QVBoxLayout(ui->decodedSignalsPage);
+
+    decodedLayout->setContentsMargins(6, 6, 6, 6);
+    decodedLayout->setSpacing(6);
+
+    m_decodedSignalsStatusLabel =
+        new QLabel(
+            "Load a DBC file in the Message Database tab to decode live signals.",
+            ui->decodedSignalsPage);
+
+    m_decodedSignalsStatusLabel->setWordWrap(true);
+    decodedLayout->addWidget(m_decodedSignalsStatusLabel);
+
+    m_decodedSignalsTable =
+        new QTableWidget(ui->decodedSignalsPage);
+
+    m_decodedSignalsTable->setColumnCount(8);
+    m_decodedSignalsTable->setHorizontalHeaderLabels(
+        {"CAN ID", "Format", "Message", "Signal",
+         "Raw value", "Physical value", "Unit", "Last update (s)"});
+
+    m_decodedSignalsTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_decodedSignalsTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_decodedSignalsTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_decodedSignalsTable->setAlternatingRowColors(true);
+    m_decodedSignalsTable->verticalHeader()->setVisible(false);
+    m_decodedSignalsTable->horizontalHeader()->setSectionResizeMode(
+        QHeaderView::Interactive);
+    m_decodedSignalsTable->horizontalHeader()->setStretchLastSection(true);
+    m_decodedSignalsTable->setSortingEnabled(false);
+
+    m_decodedSignalsTable->setColumnWidth(0, 110);
+    m_decodedSignalsTable->setColumnWidth(1, 90);
+    m_decodedSignalsTable->setColumnWidth(2, 150);
+    m_decodedSignalsTable->setColumnWidth(3, 160);
+    m_decodedSignalsTable->setColumnWidth(4, 100);
+    m_decodedSignalsTable->setColumnWidth(5, 120);
+    m_decodedSignalsTable->setColumnWidth(6, 70);
+
+    decodedLayout->addWidget(m_decodedSignalsTable, 1);
 
     // ============================
     // CAN ID STATISTICS TABLE
@@ -639,6 +806,9 @@ void MainWindow::handleCanFrame(
         frame.hasExtendedFrameFormat(),
         static_cast<int>(frame.payload().size()));
 
+    // Decode the frame using any matching loaded DBC message.
+    decodeIncomingFrame(frame, timestampSeconds);
+
     // Update statistics counters
     ++m_totalFrames;
 
@@ -678,6 +848,7 @@ void MainWindow::loadDbcFile()
 
     m_dbcFileLabel->setText(QFileInfo(filePath).fileName());
     populateDbcMessages();
+    populateDecodedSignals();
 
     if (!m_dbcParser.messages().isEmpty())
     {
@@ -769,6 +940,154 @@ void MainWindow::showDbcSignals(int messageRow)
             item->setTextAlignment(Qt::AlignCenter);
             m_dbcSignalsTable->setItem(row, column, item);
         }
+    }
+}
+
+// ============================
+// POPULATE DECODED SIGNALS TABLE
+// ============================
+
+void MainWindow::populateDecodedSignals()
+{
+    m_decodedSignalEntries.clear();
+    m_decodedSignalRowsByMessage.clear();
+
+    const QVector<DbcMessage> &messages = m_dbcParser.messages();
+
+    for (const DbcMessage &message : messages)
+    {
+        const quint64 key =
+            makeDbcMessageKey(message.canId, message.extended);
+
+        for (const DbcSignal &signal : message.signalDefinitions)
+        {
+            DecodedSignalRuntimeEntry entry;
+            entry.canId = message.canId;
+            entry.extended = message.extended;
+            entry.messageName = message.name;
+            entry.signal = signal;
+
+            const int row = m_decodedSignalEntries.size();
+            m_decodedSignalEntries.append(entry);
+            m_decodedSignalRowsByMessage[key].append(row);
+        }
+    }
+
+    m_decodedSignalsTable->setRowCount(m_decodedSignalEntries.size());
+
+    for (int row = 0; row < m_decodedSignalEntries.size(); ++row)
+    {
+        const DecodedSignalRuntimeEntry &entry =
+            m_decodedSignalEntries.at(row);
+
+        const int idWidth = entry.extended ? 8 : 3;
+
+        const QString canId =
+            QStringLiteral("0x") +
+            QString::number(entry.canId, 16)
+                .rightJustified(idWidth, QLatin1Char('0'))
+                .toUpper();
+
+        const QStringList values =
+            {
+                canId,
+                entry.extended
+                    ? QStringLiteral("Extended")
+                    : QStringLiteral("Standard"),
+                entry.messageName,
+                entry.signal.name,
+                QStringLiteral("--"),
+                QStringLiteral("--"),
+                entry.signal.unit,
+                QStringLiteral("--")
+            };
+
+        for (int column = 0; column < values.size(); ++column)
+        {
+            QTableWidgetItem *item =
+                new QTableWidgetItem(values.at(column));
+
+            item->setTextAlignment(Qt::AlignCenter);
+            m_decodedSignalsTable->setItem(row, column, item);
+        }
+    }
+
+    if (m_decodedSignalEntries.isEmpty())
+    {
+        m_decodedSignalsStatusLabel->setText(
+            "The loaded DBC file contains no supported signal definitions.");
+    }
+    else
+    {
+        m_decodedSignalsStatusLabel->setText(
+            QString("Loaded %1 signals. Values update when matching CAN frames arrive.")
+                .arg(m_decodedSignalEntries.size()));
+    }
+}
+
+// ============================
+// DECODE INCOMING CAN FRAME
+// ============================
+
+void MainWindow::decodeIncomingFrame(
+    const QCanBusFrame &frame,
+    double timestampSeconds)
+{
+    const quint64 key =
+        makeDbcMessageKey(
+            frame.frameId(),
+            frame.hasExtendedFrameFormat());
+
+    const auto rowsIt =
+        m_decodedSignalRowsByMessage.constFind(key);
+
+    if (rowsIt == m_decodedSignalRowsByMessage.cend())
+        return;
+
+    const QVector<int> &rows = rowsIt.value();
+
+    for (int row : rows)
+    {
+        if (row < 0 || row >= m_decodedSignalEntries.size())
+            continue;
+
+        const DbcSignal &signal =
+            m_decodedSignalEntries.at(row).signal;
+
+        quint64 rawValue = 0;
+        qint64 signedRawValue = 0;
+        double physicalValue = 0.0;
+
+        if (!extractDbcSignal(
+                signal,
+                frame.payload(),
+                rawValue,
+                signedRawValue,
+                physicalValue))
+        {
+            if (m_decodedSignalsTable->item(row, 4))
+                m_decodedSignalsTable->item(row, 4)->setText("DLC too short");
+
+            if (m_decodedSignalsTable->item(row, 5))
+                m_decodedSignalsTable->item(row, 5)->setText("--");
+
+            continue;
+        }
+
+        const QString rawText = signal.isSigned
+            ? QString::number(signedRawValue)
+            : QString::number(static_cast<qulonglong>(rawValue));
+
+        if (m_decodedSignalsTable->item(row, 4))
+            m_decodedSignalsTable->item(row, 4)->setText(rawText);
+
+        if (m_decodedSignalsTable->item(row, 5))
+            m_decodedSignalsTable->item(row, 5)->setText(
+                QString::number(physicalValue, 'g', 10));
+
+        if (m_decodedSignalsTable->item(row, 7))
+            m_decodedSignalsTable->item(row, 7)->setText(
+                QString::number(timestampSeconds, 'f', 3));
     }
 }
 

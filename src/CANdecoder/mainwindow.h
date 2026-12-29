@@ -4,6 +4,8 @@
 
 #include <QMainWindow>
 #include <QSet>
+#include <QHash>
+#include <QVector>
 #include "dbcparser.h"
 
 QT_BEGIN_NAMESPACE
@@ -20,6 +22,14 @@ class QTimer;
 class QCanBusFrame;
 class QLabel;
 class QTableWidget;
+
+struct DecodedSignalRuntimeEntry
+{
+    quint32 canId = 0;
+    bool extended = false;
+    QString messageName;
+    DbcSignal signal;
+};
 
 class MainWindow : public QMainWindow
 {
@@ -49,6 +59,9 @@ private slots:
     void loadDbcFile();
     void populateDbcMessages();
     void showDbcSignals(int messageRow);
+    void populateDecodedSignals();
+    void decodeIncomingFrame(const QCanBusFrame &frame,
+                             double timestampSeconds);
 
 private:
 
@@ -78,6 +91,11 @@ private:
     QLabel *m_dbcFileLabel = nullptr;
     QTableWidget *m_dbcMessagesTable = nullptr;
     QTableWidget *m_dbcSignalsTable = nullptr;
+
+    QLabel *m_decodedSignalsStatusLabel = nullptr;
+    QTableWidget *m_decodedSignalsTable = nullptr;
+    QVector<DecodedSignalRuntimeEntry> m_decodedSignalEntries;
+    QHash<quint64, QVector<int>> m_decodedSignalRowsByMessage;
 
     quint64 m_totalFrames = 0;
 
