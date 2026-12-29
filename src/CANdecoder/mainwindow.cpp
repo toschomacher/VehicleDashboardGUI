@@ -242,6 +242,27 @@ void MainWindow::applyCanFilter()
     quint32 canId = 0;
     quint32 mask = 0x7FF;
 
+    CanFrameModel::FrameFormatFilter frameFormat =
+        CanFrameModel::FrameFormatFilter::Both;
+
+    switch (ui->frameFormatFilterCombo->currentIndex())
+    {
+    case 1:
+        frameFormat = CanFrameModel::FrameFormatFilter::Standard;
+        break;
+
+    case 2:
+        frameFormat = CanFrameModel::FrameFormatFilter::Extended;
+        break;
+
+    default:
+        frameFormat = CanFrameModel::FrameFormatFilter::Both;
+        break;
+    }
+
+    const QString frameFormatName =
+        ui->frameFormatFilterCombo->currentText();
+
     if (filterEnabled)
     {
         const QString idText =
@@ -256,14 +277,22 @@ void MainWindow::applyCanFilter()
         canId = idText.toUInt(&idValid, 0);
         mask = maskText.toUInt(&maskValid, 0);
 
-        // Validate the CAN ID (maximum 29-bit identifier)
+        // Standard CAN identifiers are limited to 11 bits.
+        const quint32 maximumCanId =
+            frameFormat == CanFrameModel::FrameFormatFilter::Standard
+                ? 0x7FF
+                : 0x1FFFFFFF;
+
         if (idText.isEmpty() ||
             !idValid ||
-            canId > 0x1FFFFFFF)
+            canId > maximumCanId)
         {
             ui->statusbar->showMessage(
-                "Invalid CAN ID. Enter a decimal or hexadecimal "
-                "value between 0 and 0x1FFFFFFF.",
+                frameFormat == CanFrameModel::FrameFormatFilter::Standard
+                    ? "Invalid standard CAN ID. Enter a value between "
+                      "0 and 0x7FF."
+                    : "Invalid CAN ID. Enter a value between "
+                      "0 and 0x1FFFFFFF.",
                 8000);
             return;
         }
@@ -284,14 +313,16 @@ void MainWindow::applyCanFilter()
     m_canFrameModel->setCanIdFilter(
         filterEnabled,
         canId,
-        mask);
+        mask,
+        frameFormat);
 
     if (filterEnabled)
     {
         ui->statusbar->showMessage(
-            QString("CAN ID filter enabled: ID 0x%1, Mask 0x%2")
+            QString("CAN filter enabled: ID 0x%1, Mask 0x%2, Format: %3")
                 .arg(QString::number(canId, 16).toUpper(),
-                     QString::number(mask, 16).toUpper()),
+                     QString::number(mask, 16).toUpper(),
+                     frameFormatName),
             8000);
     }
     else

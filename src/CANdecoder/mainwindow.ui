@@ -318,6 +318,32 @@
                  </property>
                 </widget>
                </item>
+               <item row="2" column="0">
+                <widget class="QLabel" name="frameFormatFilterLabel">
+                 <property name="text">
+                  <string>Frame format:</string>
+                 </property>
+                </widget>
+               </item>
+               <item row="2" column="1">
+                <widget class="QComboBox" name="frameFormatFilterCombo">
+                 <item>
+                  <property name="text">
+                   <string>Both</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>Standard</string>
+                  </property>
+                 </item>
+                 <item>
+                  <property name="text">
+                   <string>Extended</string>
+                  </property>
+                 </item>
+                </widget>
+               </item>
               </layout>
              </item>
              <item>

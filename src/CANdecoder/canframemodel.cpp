@@ -185,6 +185,19 @@ bool CanFrameModel::matchesFilter(const CanFrameData &frame) const
     if (!m_filterEnabled)
         return true;
 
+    // Frame format is checked separately from the numerical CAN ID.
+    if (m_frameFormatFilter == FrameFormatFilter::Standard &&
+        frame.extended)
+    {
+        return false;
+    }
+
+    if (m_frameFormatFilter == FrameFormatFilter::Extended &&
+        !frame.extended)
+    {
+        return false;
+    }
+
     return (frame.canId & m_filterMask) ==
            (m_filterCanId & m_filterMask);
 }
@@ -196,13 +209,15 @@ bool CanFrameModel::matchesFilter(const CanFrameData &frame) const
 void CanFrameModel::setCanIdFilter(
     bool enabled,
     quint32 canId,
-    quint32 mask)
+    quint32 mask,
+    FrameFormatFilter frameFormat)
 {
     beginResetModel();
 
     m_filterEnabled = enabled;
     m_filterCanId = canId;
     m_filterMask = mask;
+    m_frameFormatFilter = frameFormat;
 
     m_visibleRows.clear();
 

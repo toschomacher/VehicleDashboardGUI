@@ -28,6 +28,13 @@ class CanFrameModel : public QAbstractTableModel
 
 public:
 
+    enum class FrameFormatFilter
+    {
+        Both,
+        Standard,
+        Extended
+    };
+
     enum Column
     {
         NumberColumn,
@@ -55,7 +62,11 @@ public:
 
     void appendFrame(const CanFrameData &frame);
 
-    void setCanIdFilter(bool enabled, quint32 canId, quint32 mask);
+    void setCanIdFilter(
+        bool enabled,
+        quint32 canId,
+        quint32 mask,
+        FrameFormatFilter frameFormat);
 
     void clear();
 
@@ -71,6 +82,7 @@ private:
     bool m_filterEnabled = false;
     quint32 m_filterCanId = 0;
     quint32 m_filterMask = 0x7FF;
+    FrameFormatFilter m_frameFormatFilter = FrameFormatFilter::Both;
 
     quint64 m_nextFrameNumber = 1;
 
