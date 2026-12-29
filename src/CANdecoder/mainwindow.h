@@ -9,6 +9,8 @@ class MainWindow;
 }
 QT_END_NAMESPACE
 
+class CanFrameModel;
+
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -19,5 +21,8 @@ public:
 
 private:
     Ui::MainWindow *ui;
+
+    CanFrameModel *m_canFrameModel;
 };
+
 #endif // MAINWINDOW_H
