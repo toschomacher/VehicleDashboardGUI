@@ -26,6 +26,10 @@ MainWindow::MainWindow(QWidget *parent)
 {
     ui->setupUi(this);
 
+    // Initial connection status
+    ui->connectionStatusValue->setText(
+        "<span style='color:#d93025;'>●</span> Disconnected");
+
     // ============================
     // CAN FRAME TABLE
     // ============================
@@ -77,8 +81,15 @@ MainWindow::MainWindow(QWidget *parent)
         this,
         [this](bool connected, const QString &message)
         {
+            const QString colour =
+                connected ? "#188038" : "#d93025";
+
+            const QString status =
+                connected ? "Connected" : "Disconnected";
+
             ui->connectionStatusValue->setText(
-                connected ? "Connected" : "Disconnected");
+                QString("<span style='color:%1;'>●</span> %2")
+                    .arg(colour, status));
 
             ui->connectButton->setText(
                 connected ? "Disconnect" : "Connect");
@@ -186,19 +197,22 @@ void MainWindow::toggleCanConnection()
     const QString interfaceName =
         ui->canInterfaceCombo->currentText().trimmed();
 
+    // Show yellow status while the connection is being established
+    ui->connectionStatusValue->setText(
+        "<span style='color:#e0a000;'>●</span> Connecting...");
+
     QString error;
 
     if (!m_canBusManager->connectToInterface(
             interfaceName, &error))
     {
-        ui->connectionStatusValue->setText("Error");
+        ui->connectionStatusValue->setText(
+            "<span style='color:#f29900;'>●</span> Error");
 
         handleCanError(error);
 
         return;
     }
-
-    ui->connectionStatusValue->setText("Connecting...");
 
     ui->statusbar->showMessage(
         QString("Opening CAN interface %1...")
