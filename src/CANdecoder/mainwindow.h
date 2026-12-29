@@ -1,7 +1,9 @@
+
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
 #include <QMainWindow>
+#include <QSet>
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -10,19 +12,47 @@ class MainWindow;
 QT_END_NAMESPACE
 
 class CanFrameModel;
+class CanBusManager;
+class QTimer;
+class QCanBusFrame;
 
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
 
 public:
-    MainWindow(QWidget *parent = nullptr);
+    explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow();
 
+private slots:
+
+    void refreshCanInterfaces();
+
+    void toggleCanConnection();
+
+    void handleCanFrame(
+        const QCanBusFrame &frame,
+        double timestampSeconds);
+
+    void updateStatistics();
+
+    void handleCanError(const QString &message);
+
 private:
+
     Ui::MainWindow *ui;
 
     CanFrameModel *m_canFrameModel;
+
+    CanBusManager *m_canBusManager;
+
+    QTimer *m_statisticsTimer;
+
+    quint64 m_totalFrames = 0;
+
+    quint64 m_framesSinceLastUpdate = 0;
+
+    QSet<QString> m_uniqueCanIds;
 };
 
 #endif // MAINWINDOW_H

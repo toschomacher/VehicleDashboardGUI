@@ -13,21 +13,23 @@ find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets SerialBus)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets SerialBus)
 
 set(PROJECT_SOURCES
-        main.cpp
+    main.cpp
 
-        mainwindow.cpp
-        mainwindow.h
-        mainwindow.ui
+    mainwindow.cpp
+    mainwindow.h
+    mainwindow.ui
 
-        CanFrameModel.cpp
-        CanFrameModel.h
+    canframemodel.cpp
+    canframemodel.h
+
+    canbusmanager.cpp
+    canbusmanager.h
 )
 
 if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
     qt_add_executable(CANdecoder
         MANUAL_FINALIZATION
         ${PROJECT_SOURCES}
-        canframemodel.h canframemodel.cpp
     )
 # Define target properties for Android with Qt 6 as:
 #    set_property(TARGET CANdecoder APPEND PROPERTY QT_ANDROID_PACKAGE_SOURCE_DIR

@@ -1,44 +1,285 @@
+
 #include "mainwindow.h"
 #include "./ui_mainwindow.h"
 
-#include "CanFrameModel.h"
+#include "canframemodel.h"
+#include "canbusmanager.h"
 
+#include <QCanBusFrame>
 #include <QHeaderView>
+#include <QPushButton>
+#include <QComboBox>
+#include <QTimer>
+#include <QStatusBar>
+#include <QDebug>
+
+// ============================
+// CONSTRUCTOR
+// ============================
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
     , m_canFrameModel(new CanFrameModel(this))
+    , m_canBusManager(new CanBusManager(this))
+    , m_statisticsTimer(new QTimer(this))
 {
     ui->setupUi(this);
 
-    // Attach CAN frame model to the table
+    // ============================
+    // CAN FRAME TABLE
+    // ============================
+
     ui->canFramesTableView->setModel(m_canFrameModel);
 
-    // Configure table column resizing
     QHeaderView *header =
         ui->canFramesTableView->horizontalHeader();
 
-    // Allow manual resizing of every column
+    // Allow manual resizing of all columns
     header->setSectionResizeMode(QHeaderView::Interactive);
-
-    // Do not force the last column to fill remaining space
     header->setStretchLastSection(false);
-
-    // Minimum width for any column
     header->setMinimumSectionSize(40);
 
-    // Initial column widths
     header->resizeSection(CanFrameModel::NumberColumn, 50);
-    header->resizeSection(CanFrameModel::TimestampColumn, 100);
+    header->resizeSection(CanFrameModel::TimestampColumn, 120);
     header->resizeSection(CanFrameModel::CanIdColumn, 85);
     header->resizeSection(CanFrameModel::FrameTypeColumn, 85);
     header->resizeSection(CanFrameModel::DlcColumn, 50);
     header->resizeSection(CanFrameModel::DataHexColumn, 250);
-    header->resizeSection(CanFrameModel::AsciiColumn, 200);
+    header->resizeSection(CanFrameModel::AsciiColumn, 150);
+
+    // ============================
+    // CAN INTERFACE SELECTION
+    // ============================
+
+    refreshCanInterfaces();
+
+    ui->canInterfaceCombo->setEditable(true);
+
+    // ============================
+    // CONNECT BUTTON
+    // ============================
+
+    connect(
+        ui->connectButton,
+        &QPushButton::clicked,
+        this,
+        &MainWindow::toggleCanConnection
+        );
+
+    // ============================
+    // CAN CONNECTION EVENTS
+    // ============================
+
+    connect(
+        m_canBusManager,
+        &CanBusManager::connectionStateChanged,
+        this,
+        [this](bool connected, const QString &message)
+        {
+            ui->connectionStatusValue->setText(
+                connected ? "Connected" : "Disconnected");
+
+            ui->connectButton->setText(
+                connected ? "Disconnect" : "Connect");
+
+            ui->canInterfaceCombo->setEnabled(!connected);
+            ui->bitrateCombo->setEnabled(!connected);
+
+            ui->statusbar->showMessage(message, 5000);
+        }
+        );
+
+    connect(
+        m_canBusManager,
+        &CanBusManager::frameReceived,
+        this,
+        &MainWindow::handleCanFrame
+        );
+
+    connect(
+        m_canBusManager,
+        &CanBusManager::errorOccurred,
+        this,
+        &MainWindow::handleCanError
+        );
+
+    // ============================
+    // STATISTICS TIMER
+    // ============================
+
+    connect(
+        m_statisticsTimer,
+        &QTimer::timeout,
+        this,
+        &MainWindow::updateStatistics
+        );
+
+    m_statisticsTimer->start(1000);
 }
+
+// ============================
+// DESTRUCTOR
+// ============================
 
 MainWindow::~MainWindow()
 {
     delete ui;
+}
+
+// ============================
+// REFRESH CAN INTERFACES
+// ============================
+
+void MainWindow::refreshCanInterfaces()
+{
+    const QString previousInterface =
+        ui->canInterfaceCombo->currentText();
+
+    QString error;
+
+    const QStringList interfaces =
+        m_canBusManager->availableInterfaces(&error);
+
+    ui->canInterfaceCombo->clear();
+
+    if (interfaces.isEmpty())
+    {
+        // Allow manual entry, e.g. can0 or vcan0
+        ui->canInterfaceCombo->setEditText(
+            previousInterface.isEmpty()
+                ? QStringLiteral("can0")
+                : previousInterface);
+
+        if (!error.isEmpty())
+            ui->statusbar->showMessage(error, 8000);
+        else
+            ui->statusbar->showMessage(
+                "No SocketCAN interfaces detected. "
+                "You can enter an interface name manually.",
+                8000);
+
+        return;
+    }
+
+    ui->canInterfaceCombo->addItems(interfaces);
+
+    const int previousIndex =
+        ui->canInterfaceCombo->findText(previousInterface);
+
+    if (previousIndex >= 0)
+        ui->canInterfaceCombo->setCurrentIndex(previousIndex);
+}
+
+// ============================
+// CONNECT / DISCONNECT
+// ============================
+
+void MainWindow::toggleCanConnection()
+{
+    if (m_canBusManager->isConnected())
+    {
+        m_canBusManager->disconnectFromInterface();
+        return;
+    }
+
+    const QString interfaceName =
+        ui->canInterfaceCombo->currentText().trimmed();
+
+    QString error;
+
+    if (!m_canBusManager->connectToInterface(
+            interfaceName, &error))
+    {
+        ui->connectionStatusValue->setText("Error");
+
+        handleCanError(error);
+
+        return;
+    }
+
+    ui->connectionStatusValue->setText("Connecting...");
+
+    ui->statusbar->showMessage(
+        QString("Opening CAN interface %1...")
+            .arg(interfaceName));
+}
+
+// ============================
+// HANDLE RECEIVED CAN FRAME
+// ============================
+
+void MainWindow::handleCanFrame(
+    const QCanBusFrame &frame,
+    double timestampSeconds)
+{
+    CanFrameData data;
+
+    data.timestampSeconds = timestampSeconds;
+
+    data.canId = frame.frameId();
+
+    data.payload = frame.payload();
+
+    data.dlc = static_cast<int>(frame.payload().size());
+
+    data.extended = frame.hasExtendedFrameFormat();
+
+    data.remote =
+        frame.frameType() == QCanBusFrame::RemoteRequestFrame;
+
+    data.error =
+        frame.frameType() == QCanBusFrame::ErrorFrame;
+
+    // Add frame to the table model
+    m_canFrameModel->appendFrame(data);
+
+    // Update statistics counters
+    ++m_totalFrames;
+
+    ++m_framesSinceLastUpdate;
+
+    // Track unique IDs, distinguishing standard and extended IDs
+    const QString idPrefix =
+        frame.hasExtendedFrameFormat()
+            ? QStringLiteral("E:")
+            : QStringLiteral("S:");
+
+    m_uniqueCanIds.insert(
+        idPrefix + QString::number(frame.frameId(), 16));
+}
+
+// ============================
+// UPDATE STATISTICS
+// ============================
+
+void MainWindow::updateStatistics()
+{
+    ui->framesReceivedValue->setText(
+        QString::number(m_totalFrames));
+
+    ui->framesPerSecondValue->setText(
+        QString::number(m_framesSinceLastUpdate));
+
+    ui->uniqueCanIdsValue->setText(
+        QString::number(m_uniqueCanIds.size()));
+
+    // Bus load will be implemented once we have
+    // reliable bitrate and frame-length calculations.
+    ui->busLoadValue->setText("--");
+
+    m_framesSinceLastUpdate = 0;
+}
+
+// ============================
+// HANDLE CAN ERRORS
+// ============================
+
+void MainWindow::handleCanError(const QString &message)
+{
+    qWarning() << "CAN error:" << message;
+
+    ui->statusbar->showMessage(
+        QString("CAN error: %1").arg(message),
+        10000);
 }

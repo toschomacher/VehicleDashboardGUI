@@ -1,4 +1,4 @@
-#include "CanFrameModel.h"
+#include "canframemodel.h"
 
 #include <QStringList>
 
